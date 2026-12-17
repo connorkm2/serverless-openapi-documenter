@@ -16,6 +16,12 @@ class SchemaHandler {
     this.documentation = serverless.service.custom.documentation;
     this.openAPI = openAPI;
 
+    this.shouldConvert = true;
+    if (/(3\.1\.\d)/g.test(this.openAPI.openapi)) this.shouldConvert = false;
+
+    this.logger.verbose(`OpenAPI version: ${this.openAPI.openapi}`);
+    this.logger.verbose(`Convert Schemas: ${this.shouldConvert}`);
+
     this.modelReferences = {};
 
     this.__standardiseModels();
@@ -42,9 +48,21 @@ class SchemaHandler {
         return model;
       }
 
-      const contentType = Object.keys(model.content)[0];
-      model.contentType = contentType;
-      model.schema = model.content[contentType].schema;
+      if (Object.keys(model.content).length === 1) {
+        const contentType = Object.keys(model.content)[0];
+        model.contentType = contentType;
+        model.contentTypes = [contentType];
+        model.schema = model.content[contentType].schema;
+      } else {
+        model.contentType = null;
+        model.contentTypes = Object.keys(model.content);
+        model.schema = null;
+        model.schemas = {};
+        for (const key in model.content) {
+          Object.assign(model.schemas, { [key]: { schema: model.content[key].schema } });
+        }
+        // model.schema = model.content[contentType].schema;
+      }
 
       return model;
     };
@@ -57,7 +75,9 @@ class SchemaHandler {
     const standardisedGatewayModels =
       Object.keys(this.apiGatewayModels).flatMap((key) => {
         const gatewayModel = this.apiGatewayModels[key];
-        return standardModel(gatewayModel);
+        const model = standardModel(gatewayModel);
+        model.apiGatewayKey = key;
+        return model;
       }) || [];
 
     this.models = standardisedModels.concat(
@@ -68,44 +88,54 @@ class SchemaHandler {
 
   async addModelsToOpenAPI() {
     for (const model of this.models) {
-      const modelName = model.name;
-      const modelSchema = model.schema;
+      const modelName = model?.apiGatewayKey || model.name;
 
-      const convertedSchemas = await this.__dereferenceAndConvert(
-        modelSchema,
-        modelName,
-        model
-      ).catch((err) => {
-        if (err instanceof Error) throw err;
-        else return err;
-      });
-
-      if (
-        typeof convertedSchemas.schemas === "object" &&
-        !Array.isArray(convertedSchemas.schemas) &&
-        convertedSchemas.schemas !== null
-      ) {
-        for (const [schemaName, schemaValue] of Object.entries(
-          convertedSchemas.schemas
-        )) {
-          if (schemaName === modelName) {
-            this.modelReferences[
-              schemaName
-            ] = `#/components/schemas/${modelName}`;
-          }
-
-          this.__addToComponents("schemas", schemaValue, schemaName);
-        }
+      const schemas = []
+      if (model.schema) {
+        // const modelSchema = model.schema;
+        schemas.push(model.schema)
       } else {
-        throw new Error(
-          `There was an error converting the ${
-            model.name
-          } schema. Model received looks like: \n\n${JSON.stringify(
-            model
-          )}.  The convereted schema looks like \n\n${JSON.stringify(
-            convertedSchemas
-          )}`
-        );
+        for (const key in model.schemas) {
+          schemas.push(model.schemas[key].schema);
+        }
+      }
+
+      for (const modelSchema of schemas) {
+        const convertedSchemas = await this.__dereferenceAndConvert(
+          modelSchema,
+          modelName,
+          model
+        ).catch((err) => {
+          if (err instanceof Error) throw err;
+          else return err;
+        });
+
+        if (
+          typeof convertedSchemas.schemas === "object" &&
+          !Array.isArray(convertedSchemas.schemas) &&
+          convertedSchemas.schemas !== null
+        ) {
+          for (const [schemaName, schemaValue] of Object.entries(
+            convertedSchemas.schemas
+          )) {
+            if (schemaName === modelName) {
+              this.modelReferences[
+                schemaName
+              ] = `#/components/schemas/${modelName}`;
+            }
+
+            this.__addToComponents("schemas", schemaValue, schemaName);
+          }
+        } else {
+          throw new Error(
+            `There was an error converting the ${model.name
+            } schema. Model received looks like: \n\n${JSON.stringify(
+              model
+            )}.  The convereted schema looks like \n\n${JSON.stringify(
+              convertedSchemas
+            )}`
+          );
+        }
       }
     }
   }
@@ -149,7 +179,7 @@ class SchemaHandler {
     this.logger.verbose(`dereferencing model: ${name}`);
     const dereferencedSchema = await this.__dereferenceSchema(schema).catch(
       (err) => {
-        this.__checkForHTTPErrorsAndThrow(err, model);
+        this.__checkForHTTPErrorsAndThrow(err, model, name);
 
         this.__checkForMissingPathAndThrow(err);
 
@@ -157,12 +187,22 @@ class SchemaHandler {
       }
     );
 
-    this.logger.verbose(
-      `dereferenced model: ${JSON.stringify(dereferencedSchema)}`
-    );
+    if (this.shouldConvert) {
+      this.logger.verbose(
+        `dereferenced model: ${JSON.stringify(dereferencedSchema)}`
+      );
 
-    this.logger.verbose(`converting model: ${name}`);
-    const convertedSchemas = SchemaConvertor.convert(dereferencedSchema, name);
+      this.logger.verbose(`converting model: ${name}`);
+      const convertedSchemas = SchemaConvertor.convert(
+        dereferencedSchema,
+        name
+      );
+
+      this.logger.verbose(
+        `converted schemas: ${JSON.stringify(convertedSchemas)}`
+      );
+      return convertedSchemas;
+    }
 
     // Custom code
     for (const [key, value] of Object.entries(model)) {
@@ -172,10 +212,12 @@ class SchemaHandler {
     }
 
     this.logger.verbose(
-      `converted schemas: ${JSON.stringify(convertedSchemas)}`
+      `dereferenced model: ${JSON.stringify({
+        schemas: { [name]: dereferencedSchema },
+      })}`
     );
 
-    return convertedSchemas;
+    return { schemas: { [name]: dereferencedSchema } };
   }
 
   async __dereferenceSchema(schema) {
@@ -264,24 +306,22 @@ class SchemaHandler {
       throw error;
   }
 
-  __checkForHTTPErrorsAndThrow(error, model) {
+  __checkForHTTPErrorsAndThrow(error, model, name) {
     if (error.errors) {
       for (const err of error?.errors) {
-        this.__HTTPError(err, model);
+        this.__HTTPError(err, model, name);
       }
     } else {
-      this.__HTTPError(error, model);
+      this.__HTTPError(error, model, name);
     }
   }
 
-  __HTTPError(error, model) {
+  __HTTPError(error, model, name) {
     if (error.message.includes("HTTP ERROR")) {
       throw new Error(
-        `There was an error dereferencing ${
-          model.name
-        } schema.  \n\n dereferencing message: ${
-          error.message
-        } \n\n Model received: ${JSON.stringify(model)}`
+        `There was an error dereferencing ${name} schema.
+        \n\n dereferencing message: ${error.message}
+        \n\n Model received: ${JSON.stringify(model)}`
       );
     }
   }

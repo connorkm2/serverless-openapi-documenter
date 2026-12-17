@@ -1,5 +1,5 @@
 {
-  "last_update_utc": "2024-09-19 21:29:28",
+  "last_update_utc": "2026-09-13 06:28:41",
   "headers": [
     {
       "name": "Cache-Control",
@@ -11,7 +11,7 @@
     },
     {
       "name": "Content-Security-Policy",
-      "value": "default-src 'self'; form-action 'self'; object-src 'none'; frame-ancestors 'none'; upgrade-insecure-requests; block-all-mixed-content"
+      "value": "default-src 'self'; form-action 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; upgrade-insecure-requests"
     },
     {
       "name": "Cross-Origin-Embedder-Policy",
@@ -35,11 +35,15 @@
     },
     {
       "name": "Strict-Transport-Security",
-      "value": "max-age=31536000; includeSubDomains"
+      "value": "max-age=63072000; includeSubDomains"
     },
     {
       "name": "X-Content-Type-Options",
       "value": "nosniff"
+    },
+    {
+      "name": "X-DNS-Prefetch-Control",
+      "value": "off"
     },
     {
       "name": "X-Frame-Options",

@@ -1,7 +1,5 @@
 "use strict";
 
-const https = require("https");
-
 const defaultOWASP = require("../json/owasp.json");
 
 /**
@@ -67,6 +65,10 @@ class OWASP {
         description:
           "A cross-domain policy file is an XML document that grants a web client, such as Adobe Flash Player or Adobe Acrobat (though not necessarily limited to these), permission to handle data across domains. When clients request content hosted on a particular source domain and that content makes requests directed towards a domain other than its own, the remote domain needs to host a cross-domain policy file that grants access to the source domain, allowing the client to continue the transaction. Normally a meta-policy is declared in the master policy file, but for those who can't write to the root directory, they can also declare a meta-policy using the X-Permitted-Cross-Domain-Policies HTTP response header. - [OWASP Link](https://owasp.org/www-project-secure-headers/#x-permitted-cross-domain-policies)",
       },
+      "X-DNS-Prefetch-Control": {
+        description:
+          "The HTTP X-DNS-Prefetch-Control response header controls DNS prefetching, a feature by which browsers proactively perform domain name resolution on links that the user may choose to follow as well as URLs for items referenced by the document, including images, CSS, JavaScript, and so forth. - [MDN Link](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/X-DNS-Prefetch-Control)",
+      },
     };
 
     this.headerMap = {
@@ -83,42 +85,21 @@ class OWASP {
       xContentTypeOptions: "X-Content-Type-Options",
       xFrameOptions: "X-Frame-Options",
       xPermittedCrossDomainPolicies: "X-Permitted-Cross-Domain-Policies",
+      xDNSPrefetchControl: "X-DNS-Prefetch-Control",
     };
   }
 
+  /**
+   * Populates the OWASP header defaults from the bundled `json/owasp.json`.
+   *
+   * The bundled file is kept up to date out-of-band by the `update:owasp`
+   * script and its scheduled GitHub Action, which fetch the latest upstream
+   * OWASP Secure Headers project data and open a PR with the diff. This keeps
+   * document generation deterministic and offline-capable rather than
+   * depending on a live third-party URL at runtime.
+   */
   async getLatest() {
-    const headerJSON = await new Promise((resolve, reject) => {
-      const req = https
-        .get(
-          "https://owasp.org/www-project-secure-headers/ci/headers_add.json",
-          (res) => {
-            let data = [];
-
-            if (res.statusCode !== 200) {
-              resolve(defaultOWASP);
-            }
-
-            res.on("error", (err) => {
-              resolve(defaultOWASP);
-            });
-
-            res.on("data", (chunk) => {
-              data.push(chunk);
-            });
-
-            res.on("end", () => {
-              resolve(JSON.parse(Buffer.concat(data).toString()));
-            });
-          }
-        )
-        .on("error", (err) => {
-          resolve(defaultOWASP);
-        });
-
-      req.end();
-    });
-
-    this.populateDefaults(headerJSON);
+    this.populateDefaults(defaultOWASP);
   }
 
   /**
