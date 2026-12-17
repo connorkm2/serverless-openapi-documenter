@@ -150,6 +150,8 @@ class DefinitionGenerator {
       );
       Object.assign(this.openAPI, { externalDocs: extDoc });
     }
+
+    this.schemaHandler.applyVendorExtensions();
   }
 
   createInfo() {

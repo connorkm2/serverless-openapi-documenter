@@ -318,6 +318,27 @@ class SchemaHandler {
       );
     }
   }
+
+  /**
+  * Preserve custom model-level OpenAPI vendor extensions.
+  */
+  applyVendorExtensions() {
+    const schemas = this.openAPI.components?.schemas ?? {};
+
+    for (const model of this.models) {
+      const targetSchema = schemas[model.name];
+
+      if (!targetSchema || typeof targetSchema !== "object") {
+        continue;
+      }
+
+      for (const [key, value] of Object.entries(model)) {
+        if (key.startsWith("x-")) {
+          targetSchema[key] = value;
+        }
+      }
+    }
+  }
 }
 
 module.exports = SchemaHandler;
